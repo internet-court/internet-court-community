@@ -1,0 +1,13 @@
+{
+  "network": "testnet-bradbury",
+  "chainId": 4221,
+  "address": "0x12DF306861Dc1515503f462009E21cF0aF02687a",
+  "deployTx": "0xf0df67f9526da124116e8cf7b9df4e71ee50fc0d38b6bdb3960424f6ea47eef3",
+  "owner": "0xaDFb4bfB58dbD1F1e239bCFAFb669fDeE669b4b2",
+  "clerk": "0xc92e7C056d995dAe57E0e94D3d8f1240BFf51DA4",
+  "repo": "internet-court/internet-court-community",
+  "rulesVersion": "v1",
+  "rulesSha256": "e869b15e9b0acea42cb5912429d43257c5906ef0411765000c9059f2fc979b23",
+  "codeSha256": "555133e4f2eab83961331a1ba5da8a838dd84b0908962a792390ae9e59e5c879",
+  "explorer": "https://scan.bradbury.genlayer.com"
+}

@@ -1,0 +1,71 @@
+name: Merge court
+
+# pull_request_target runs this file from the default branch, with repository permissions.
+# Never check out or run anything from the pull request here: the clerk reads it as text.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: court-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  # Holds the clerk key. Cannot change code.
+  court:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      verdict: ${{ steps.court.outputs.verdict }}
+      sha: ${{ steps.court.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: court/action
+      - id: court
+        run: node court/action/court.mjs
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GENLAYER_CI_PRIVATE_KEY: ${{ secrets.GENLAYER_CI_PRIVATE_KEY }}
+
+  # Can merge. Runs no third-party code and never sees the clerk key.
+  enforce:
+    needs: court
+    if: needs.court.outputs.verdict == 'MERGE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # `sha` makes GitHub refuse if anything was pushed after the ruling.
+      - run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/merge" \
+            -f sha="$SHA" -f merge_method=squash \
+            -f commit_title="Merge PR #$PR by ruling of the court" \
+            -f commit_message="The Internet Court contract ruled MERGE on $SHA. See the ruling in PR #$PR."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          SHA: ${{ needs.court.outputs.sha }}
