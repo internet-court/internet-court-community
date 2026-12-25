@@ -97,9 +97,9 @@ const HEADLINE = {
 };
 
 const footer = (d) =>
-  `\n---\nDecided by [an Internet Court contract](${d.explorer}/address/${d.address}) on GenLayer Testnet Bradbury, ` +
+  `\n---\nRulings come from [an Internet Court contract](${d.explorer}/address/${d.address}) on GenLayer Testnet Bradbury, ` +
   "not by the Internet Court consortium. MERGE means the published rules were met. It is not a security audit. " +
-  "[How this works](../blob/main/CONTRIBUTING.md)";
+  "[How this works](https://github.com/internet-court/internet-court-community/blob/main/CONTRIBUTING.md)";
 
 const compose = (d, lines) => [MARKER, ...lines, footer(d)].join("\n");
 
