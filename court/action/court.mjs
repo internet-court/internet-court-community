@@ -90,55 +90,56 @@ async function conclude(ruling, filing, tx) {
     await label(LABELS.NEEDS_CHANGES);
     return;
   }
-  await comment(rulingComment(deployment, ruling, tx, true));
+  await comment(rulingComment(deployment, ruling, tx, true, !key));
   await label(LABELS[ruling.verdict]);
-  output({ verdict: ruling.verdict, sha: filing.headSha });
+  // Without the key this is a dry run: the ruling is shown, not enforced.
+  if (key) output({ verdict: ruling.verdict, sha: filing.headSha });
 }
 
 const { problems, filing } = await loadCase();
+const client = connect(key);
+// Anyone can read a ruling, so this needs no key. A re-run never pays for a ruling that exists.
+const existing = problems.length ? null : await getRuling(client, pr, filing.headSha);
+const oldTx = problems.length ? null : recordedTx((await findComment())?.body, filing.headSha);
 if (problems.length) {
   await comment(outOfScopeComment(deployment, problems));
   await label(LABELS.OUT_OF_SCOPE);
   console.log("Outside the court's jurisdiction.");
+} else if (existing) {
+  await conclude(existing, filing, oldTx);
 } else if (!key) {
   await comment(dryRunComment(deployment, filing));
   await label(LABELS.DRY_RUN);
   console.log("Dry run: GENLAYER_CI_PRIVATE_KEY is not set.");
 } else {
-  const client = connect(key);
-  // A re-run picks up the ruling or the pending transaction instead of paying twice.
-  let tx = recordedTx((await findComment())?.body, filing.headSha);
-  const existing = await getRuling(client, pr, filing.headSha);
-  if (existing) {
-    await conclude(existing, filing, tx);
+  // A re-run picks up a pending transaction instead of paying twice.
+  let tx = oldTx;
+  const status = tx && (await client.getTransaction({ hash: tx }).catch(() => null))?.statusName;
+  if (status === "FINALIZED" || NO_RULING.includes(status)) tx = null;
+  const onAccepted = async () => {
+    const ruling = await getRuling(client, pr, filing.headSha, false);
+    if (ruling) await comment(rulingComment(deployment, ruling, tx, false));
+  };
+  // One ruling per commit is enforced by the contract, so a second filing can never overturn a first.
+  let ruling = null;
+  for (let attempt = 1; attempt <= MAX_FILINGS && !ruling; attempt++) {
+    if (!tx || attempt > 1) {
+      tx = await file(client, filing);
+      await comment(filedComment(deployment, filing.headSha, tx));
+    }
+    console.log(`filing ${attempt}: ${tx}`);
+    const done = await waitFinal(client, tx, { onAccepted });
+    if (!done) throw new Error("the transaction is not final yet; re-run this job to keep waiting");
+    // The node can take a moment to serve the state it has just finalized.
+    for (let i = 0; done.statusName === "FINALIZED" && i < 6 && !ruling; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 10_000));
+      ruling = await getRuling(client, pr, filing.headSha);
+    }
+  }
+  if (ruling) {
+    await conclude(ruling, filing, tx);
   } else {
-    const status = tx && (await client.getTransaction({ hash: tx }).catch(() => null))?.statusName;
-    if (status === "FINALIZED" || NO_RULING.includes(status)) tx = null;
-    const onAccepted = async () => {
-      const ruling = await getRuling(client, pr, filing.headSha, false);
-      if (ruling) await comment(rulingComment(deployment, ruling, tx, false));
-    };
-    // One ruling per commit is enforced by the contract, so a second filing can never overturn a first.
-    let ruling = null;
-    for (let attempt = 1; attempt <= MAX_FILINGS && !ruling; attempt++) {
-      if (!tx || attempt > 1) {
-        tx = await file(client, filing);
-        await comment(filedComment(deployment, filing.headSha, tx));
-      }
-      console.log(`filing ${attempt}: ${tx}`);
-      const done = await waitFinal(client, tx, { onAccepted });
-      if (!done) throw new Error("the transaction is not final yet; re-run this job to keep waiting");
-      // The node can take a moment to serve the state it has just finalized.
-      for (let i = 0; done.statusName === "FINALIZED" && i < 6 && !ruling; i++) {
-        if (i) await new Promise((r) => setTimeout(r, 10_000));
-        ruling = await getRuling(client, pr, filing.headSha);
-      }
-    }
-    if (ruling) {
-      await conclude(ruling, filing, tx);
-    } else {
-      await comment(noRulingComment(deployment, tx, `The validators did not reach a ruling in ${MAX_FILINGS} filings.`));
-      process.exitCode = 1;
-    }
+    await comment(noRulingComment(deployment, tx, `The validators did not reach a ruling in ${MAX_FILINGS} filings.`));
+    process.exitCode = 1;
   }
 }

@@ -136,7 +136,7 @@ export function filedComment(d, headSha, tx) {
   ]);
 }
 
-export function rulingComment(d, ruling, tx, final) {
+export function rulingComment(d, ruling, tx, final, dryRun = false) {
   const lines = [
     ...(tx ? [`<!-- tx=${tx} sha=${ruling.head_sha} -->`] : []),
     `### ${HEADLINE[ruling.verdict]}${final ? "" : " (provisional)"}`,
@@ -156,7 +156,9 @@ export function rulingComment(d, ruling, tx, final) {
       `npx genlayer@0.40.5 appeal ${tx}`,
       "```",
     );
-  } else if (ruling.verdict !== "MERGE") {
+  } else if (ruling.verdict === "MERGE") {
+    if (dryRun) lines.push("", "Dry run: the clerk has no signing key in this repository yet, so this is not merged.");
+  } else {
     lines.push("", "This ruling is final for this commit. Push a new commit to open a new case.");
   }
   return compose(d, lines);
