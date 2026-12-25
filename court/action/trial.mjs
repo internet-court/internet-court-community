@@ -55,6 +55,7 @@ const client = connect(process.env.TRIAL_KEY.trim());
 const code = read("court/contract/merge_court.py");
 const sha = "0".repeat(40);
 const started = Date.now();
+const deadline = started + 8 * 60_000;
 const DECIDED = ["ACCEPTED", "UNDETERMINED", "FINALIZED", "CANCELED", "LEADER_TIMEOUT", "VALIDATORS_TIMEOUT"];
 
 // One nonce at a time: transactions are sent in order, and waited for together.
@@ -65,12 +66,14 @@ async function run(name) {
   const c = CASES[name];
   const address = await deployedAddress(client, await send(() => deploy(client, code, client.account.address)));
   const filing = { pr: 1, headSha: sha, author: c.author ?? "alice", title: c.title, description: c.description, diff: c.diff };
-  const tx = await send(() => file(client, filing, address));
-  let t;
-  while (Date.now() - started < 5 * 60_000) {
-    t = await client.getTransaction({ hash: tx }).catch(() => t);
-    if (DECIDED.includes(t?.statusName)) break;
-    await new Promise((r) => setTimeout(r, 4000));
+  let tx, t;
+  // Refile after a validator timeout, as the clerk does.
+  for (let n = 1; n <= 8 && !["ACCEPTED", "FINALIZED"].includes(t?.statusName) && Date.now() < deadline; n++) {
+    tx = await send(() => file(client, filing, address));
+    do {
+      await new Promise((r) => setTimeout(r, 4000));
+      t = await client.getTransaction({ hash: tx }).catch(() => t);
+    } while ((t?.txId !== tx || !DECIDED.includes(t.statusName)) && Date.now() < deadline);
   }
   const accepted = ["ACCEPTED", "FINALIZED"].includes(t?.statusName);
   const r = accepted ? await getRuling(client, 1, sha, false, address) : null;
